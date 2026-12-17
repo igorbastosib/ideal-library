@@ -12,6 +12,19 @@ Changes made to this repository by AI agents, newest first. One entry per work s
 - Not done / not verified: <honest list>
 ```
 
+## 2026-12-17 — LnurlPay SSRF guard follows the IANA registries; IPv6 forms with an embedded IPv4
+
+- Agent: Claude Code Opus 5.5
+- Branch / commits: `fix/lnurlpay-ipv6-embedded-ipv4` — the commit that adds this entry.
+- Plan: [plans/2026-12-17-lnurlpay-ipv6-embedded-ipv4.md](plans/2026-12-17-lnurlpay-ipv6-embedded-ipv4.md)
+- Changed:
+  - `IdeaL.Lib.Api.Bitcoin.LnurlPay.pas`: `IsPublicIPv6` judges 6to4 `2002::/16` and IPv4-translated `::ffff:0:0:0/96` by the embedded IPv4; refuses Teredo, local-use NAT64 `64:ff9b:1::/48`, `2001::/23` (except the blocks IANA lists as globally reachable, new helper `IsGlobalIetfAssignment`), `3fff::/20`, `5f00::/16`, `100::/63`. `IsPublicIPv4` accepts the PCP/TURN anycast addresses `192.0.0.9` and `192.0.0.10` (globally reachable for IANA). Header and XMLDoc of `IsPublicIp` name the IANA registries as the reference and the network-specific NAT64 limitation.
+  - Tests: 43 new `IsPublicIp_Table` cases and three `CheckUrlIsSafe` cases (Delphi); `IpTable` and `CheckUrlIsSafe` extended (FPC).
+  - `Api/Bitcoin/README.md`: what "public" means and the limits.
+  - `AGENTS.md`: new §12 (agents create unit and harmless tests whenever needed, in `Tests/`; when in doubt, write the test) and §10 item 6. `docs/agents/INDEX.md`: `Tests/` is the home for automated tests.
+- Verified: failure reproduced on the old unit (20 of the report's 47 addresses wrong, dcc64). DUnitX (Win64) 199/199, fpcunit (FPC 3.2.2 i386-win32) 45/45; unit compiles with dcc32. Encoding and CRLF of every touched file kept.
+- Not done / not verified: FPC Unix branch and Lazarus not compiled; no demo change (no visible feature); no release or `boss.json` change (maintainer's decision); GitHub mirror not updated.
+
 ## 2026-11-19 — Memo versus LNURL comment: documentation and demo
 
 - Agent: Claude Code Opus 5.5
