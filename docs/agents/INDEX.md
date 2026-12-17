@@ -37,6 +37,8 @@ Map of the repository for agents. Descriptions of units not yet studied by an ag
 
 ## Tests/
 
+The single home for automated unit tests and harmless tests (see AGENTS.md §12). `Demos/` stays for interactive demo projects.
+
 | Path | What it is |
 | ---- | ---- |
 | `Tests/Delphi/IdeaLLibTests.dpr`, `run-tests.ps1` | DUnitX console runner (Win64) and its build/run script. |

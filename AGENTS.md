@@ -117,8 +117,20 @@ git diff --stat                    # a one-line change must not show the whole f
 3. Update the user-facing README of the area (e.g. `Api/Bitcoin/README.md`) when behaviour visible to library users changes.
 4. Update the demo of the integration (see §1).
 5. Keep the active plan's status current.
+6. Add or update the tests that cover the change (see §12).
 
 ## 11. Deliverables
 
 - Reports, plans, analyses and runbooks are **local Markdown files** inside this repository (normally under `docs/agents/`). Never publish or upload them to a hosted page, artifact, gist or paste service unless the maintainer explicitly asks.
 - Stop any background process you started (servers, watchers) as soon as it is no longer needed.
+
+## 12. Tests — create them whenever they are needed
+
+- AI agents are allowed, and expected, to create unit tests and harmless tests whenever a change needs them, without asking first. A test is better than no test: **when in doubt, write the test that does not exist yet.**
+- Harmless test: a test that never moves funds, never uses real accounts, tokens or passwords, and never reaches the network outside 127.0.0.1. Tests that move real funds follow §8 instead.
+- Where they live: [Tests/](Tests/) at the repository root, the single home for automated tests (`Demos/` holds interactive demo projects, not tests).
+  - `Tests/Delphi/` — DUnitX suite (`IdeaLLibTests.dpr`, one `Test.<UnitName>.pas` per unit under test, added to the `.dpr` uses clause).
+  - `Tests/FPC/` — fpcunit suite mirroring the Delphi tests for units with `{$IFDEF FPC}` branches.
+  - `Tests/Shared/` — fixtures used by both suites (public spec vectors only, see §8).
+- A new test project or folder goes under `Tests/` too, with a run script next to it, and is listed in [docs/agents/INDEX.md](docs/agents/INDEX.md).
+- Every bug fix comes with a test that failed before the fix and passes after it. Run both suites (§9) before committing and report the counts.
