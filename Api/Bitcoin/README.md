@@ -64,6 +64,8 @@ Rules of thumb:
 - `AFee` is a cap for the routing fee in sats; 0 lets CoinOS use its own quote. A cap below the quote, or above max(1000 sats, 5% of the amount), is refused before any debit. `PostLightningQuote` returns the quote.
 - `GET /payments/:invoice` is public: anyone holding the invoice can read the record. For an invoice of another CoinOS user it returns the **recipient's** record (positive amount, type `internal`), which still proves the payment.
 - `TLnurlPay` only talks to `https` hosts that resolve to public addresses and does not follow redirects (protection against SSRF); see the unit header for the details and limits.
+- "Public" follows the "Globally Reachable" column of the IANA IPv4 and IPv6 Special-Purpose Address Registries. IPv6 forms that carry an IPv4 address (IPv4-mapped, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`, IPv4-translated `::ffff:0:0:0/96`) are judged by that IPv4; Teredo, local-use NAT64 `64:ff9b:1::/48`, `2001::/23` (except the blocks IANA lists as globally reachable), `3fff::/20`, `5f00::/16` and `100::/63` are refused. Since 2026-12-17; before that these IPv6 forms were accepted.
+- The library cannot know a network-specific NAT64 prefix (RFC 6052) or catch DNS rebinding; a server that needs a hard guarantee should also restrict outgoing traffic at the firewall.
 
 The demo `Demos/Api/Bitcoin/CoinOS` has a "Pay LN Address - 3 steps (trackable)" box that walks through this flow.
 

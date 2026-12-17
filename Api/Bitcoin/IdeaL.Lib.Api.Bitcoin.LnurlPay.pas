@@ -31,13 +31,19 @@ unit IdeaL.Lib.Api.Bitcoin.LnurlPay;
   Safety (on by default)
   - RequireHttps: the well-known URL and the callback must be https.
   - BlockPrivateHosts: the host of each URL (literal IP or every address the
-    name resolves to, IPv4 and IPv6) must be a public address: loopback,
-    private (RFC 1918, 100.64/10, fc00::/7), link-local, unspecified,
-    multicast, documentation and reserved ranges are refused, including
-    IPv4-mapped and NAT64 IPv6 forms. Limitation: the name is resolved again by
-    the HTTP client, so a DNS answer that changes between the two lookups
-    (rebinding) is not caught; servers that need a hard guarantee should also
-    restrict outgoing traffic at the firewall.
+    name resolves to, IPv4 and IPv6) must be a public address. The reference
+    is the "Globally Reachable" column of the IANA IPv4 and IPv6
+    Special-Purpose Address Registries: loopback, private (RFC 1918,
+    100.64/10, fc00::/7), link-local, unspecified, multicast, documentation
+    and reserved ranges are refused. IPv6 forms that carry an IPv4 address
+    (IPv4-mapped ::ffff:0:0/96, NAT64 64:ff9b::/96, 6to4 2002::/16,
+    IPv4-translated ::ffff:0:0:0/96) are judged by that IPv4; Teredo
+    (2001::/32) and local-use NAT64 (64:ff9b:1::/48) are refused.
+    Limitations: a network-specific NAT64 prefix (RFC 6052) cannot be known
+    by the library; the name is resolved again by the HTTP client, so a DNS
+    answer that changes between the two lookups (rebinding) is not caught.
+    Servers that need a hard guarantee should also restrict outgoing traffic
+    at the firewall.
   - Redirects are not followed (a 3xx answer is an error), so a server cannot
     bounce the request to another host.
   - The callback may live on another host than the address's domain (allowed
@@ -133,7 +139,9 @@ type
     /// <summary> Parses an IPv4 (a.b.c.d) or IPv6 literal (with or without brackets). </summary>
     class function TryParseIp(const AText: string; out AIp: TBytes): Boolean;
     /// <summary> False for loopback, private, link-local, unspecified, multicast,
-    /// documentation and reserved addresses (IPv4 and IPv6, mapped forms included). </summary>
+    /// documentation and reserved addresses (IPv4 and IPv6, following the IANA
+    /// special-purpose registries). IPv6 forms that embed an IPv4 address are
+    /// judged by that IPv4. </summary>
     class function IsPublicIp(const AIp: TBytes): Boolean;
     /// <summary> Raises ELnurlPayError when AUrl breaks RequireHttps or BlockPrivateHosts. </summary>
     procedure CheckUrlIsSafe(const AUrl: string);
@@ -510,11 +518,12 @@ end;
 
 function IsPublicIPv4(const AIp: TBytes): Boolean;
 var
-  A, B, C: Byte;
+  A, B, C, D: Byte;
 begin
   A := AIp[0];
   B := AIp[1];
   C := AIp[2];
+  D := AIp[3];
   Result := not (
     (A = 0) or                                  // 0.0.0.0/8 "this network"
     (A = 10) or                                 // 10/8 private
@@ -522,7 +531,9 @@ begin
     (A = 127) or                                // loopback
     ((A = 169) and (B = 254)) or                // link-local
     ((A = 172) and (B >= 16) and (B <= 31)) or  // 172.16/12 private
-    ((A = 192) and (B = 0) and (C = 0)) or      // 192.0.0/24 protocol assignments
+    // 192.0.0/24 IETF protocol assignments, except the PCP (192.0.0.9) and
+    // TURN (192.0.0.10) anycast addresses, globally reachable for IANA
+    ((A = 192) and (B = 0) and (C = 0) and (D <> 9) and (D <> 10)) or
     ((A = 192) and (B = 0) and (C = 2)) or      // TEST-NET-1
     ((A = 192) and (B = 168)) or                // 192.168/16 private
     ((A = 198) and ((B = 18) or (B = 19))) or   // 198.18/15 benchmarking
@@ -531,33 +542,78 @@ begin
     (A >= 224));                                // multicast, reserved, broadcast
 end;
 
+{ Copies the IPv4 address embedded in an IPv6 address at AOffset. }
+function V4Of(const AIp: TBytes; AOffset: Integer): TBytes;
+var
+  I: Integer;
+begin
+  Result := nil;
+  SetLength(Result, 4);
+  for I := 0 to 3 do
+    Result[I] := AIp[AOffset + I];
+end;
+
+{ For an address inside 2001::/23: True for the blocks that the IANA IPv6
+  Special-Purpose Address Registry marks as globally reachable. }
+function IsGlobalIetfAssignment(const AIp: TBytes): Boolean;
+var
+  I: Integer;
+  LAnycast: Boolean;
+begin
+  // 2001:1::1/128 PCP, 2001:1::2/128 TURN, 2001:1::3/128 DNS-SD SRP anycast
+  LAnycast := (AIp[2] = $00) and (AIp[3] = $01) and (AIp[15] >= 1) and (AIp[15] <= 3);
+  for I := 4 to 14 do
+    if AIp[I] <> 0 then
+      LAnycast := False;
+  Result := LAnycast or
+    ((AIp[2] = $00) and (AIp[3] = $03)) or                                       // 2001:3::/32 AMT
+    ((AIp[2] = $00) and (AIp[3] = $04) and (AIp[4] = $01) and (AIp[5] = $12)) or // 2001:4:112::/48 AS112-v6
+    ((AIp[2] = $00) and ((AIp[3] and $F0) = $20)) or                             // 2001:20::/28 ORCHIDv2
+    ((AIp[2] = $00) and ((AIp[3] and $F0) = $30));                               // 2001:30::/28 drone DETs
+end;
+
 function IsPublicIPv6(const AIp: TBytes): Boolean;
 var
   I: Integer;
-  LAllZeroFirst10, LAllZeroFirst12: Boolean;
-  LV4: TBytes;
+  LZeroFirst8, LZeroFirst10, LZeroFirst12: Boolean;
 begin
   Result := False;
-  LAllZeroFirst10 := True;
-  for I := 0 to 9 do
+  LZeroFirst8 := True;
+  for I := 0 to 7 do
     if AIp[I] <> 0 then
-      LAllZeroFirst10 := False;
-  LAllZeroFirst12 := LAllZeroFirst10 and (AIp[10] = 0) and (AIp[11] = 0);
+      LZeroFirst8 := False;
+  LZeroFirst10 := LZeroFirst8 and (AIp[8] = 0) and (AIp[9] = 0);
+  LZeroFirst12 := LZeroFirst10 and (AIp[10] = 0) and (AIp[11] = 0);
 
   // ::/96 (unspecified, loopback, deprecated IPv4-compatible)
-  if LAllZeroFirst12 then
+  if LZeroFirst12 then
     Exit;
-  // ::ffff:0:0/96 IPv4-mapped, and 64:ff9b::/96 NAT64: judge the embedded IPv4
-  if (LAllZeroFirst10 and (AIp[10] = $FF) and (AIp[11] = $FF)) or
-     ((AIp[0] = $00) and (AIp[1] = $64) and (AIp[2] = $FF) and (AIp[3] = $9B) and
-      (AIp[4] = 0) and (AIp[5] = 0) and (AIp[6] = 0) and (AIp[7] = 0) and
-      (AIp[8] = 0) and (AIp[9] = 0) and (AIp[10] = 0) and (AIp[11] = 0)) then
+  // ::ffff:0:0/96 IPv4-mapped (RFC 4291): judge the embedded IPv4
+  if LZeroFirst10 and (AIp[10] = $FF) and (AIp[11] = $FF) then
+    Exit(IsPublicIPv4(V4Of(AIp, 12)));
+  // ::ffff:0:0:0/96 IPv4-translated (RFC 2765; dropped by RFC 6145 and absent
+  // from the IANA registry): judge the embedded IPv4. Hardening decided in
+  // docs/agents/plans/2026-12-17-lnurlpay-ipv6-embedded-ipv4.md
+  if LZeroFirst8 and (AIp[8] = $FF) and (AIp[9] = $FF) and (AIp[10] = 0) and (AIp[11] = 0) then
+    Exit(IsPublicIPv4(V4Of(AIp, 12)));
+  if (AIp[0] = $00) and (AIp[1] = $64) and (AIp[2] = $FF) and (AIp[3] = $9B) then
   begin
-    SetLength(LV4, 4);
-    for I := 0 to 3 do
-      LV4[I] := AIp[12 + I];
-    Exit(IsPublicIPv4(LV4));
+    // 64:ff9b::/96 NAT64 well-known prefix (RFC 6052): judge the embedded IPv4
+    if (AIp[4] = 0) and (AIp[5] = 0) and (AIp[6] = 0) and (AIp[7] = 0) and
+       (AIp[8] = 0) and (AIp[9] = 0) and (AIp[10] = 0) and (AIp[11] = 0) then
+      Exit(IsPublicIPv4(V4Of(AIp, 12)));
+    // 64:ff9b:1::/48 local-use translation (RFC 8215): where the IPv4 sits is
+    // chosen by each network, so it cannot be judged
+    if (AIp[4] = $00) and (AIp[5] = $01) then
+      Exit;
   end;
+  // 2002::/16 6to4 (RFC 3056): bytes 2..5 hold the IPv4, which must be global
+  if (AIp[0] = $20) and (AIp[1] = $02) then
+    Exit(IsPublicIPv4(V4Of(AIp, 2)));
+  // 2001::/23 IETF protocol assignments (RFC 2928), Teredo 2001::/32
+  // included: not globally reachable, except the blocks IANA lists as such
+  if (AIp[0] = $20) and (AIp[1] = $01) and ((AIp[2] and $FE) = 0) then
+    Exit(IsGlobalIetfAssignment(AIp));
   if (AIp[0] and $FE) = $FC then // fc00::/7 unique local
     Exit;
   if (AIp[0] = $FE) and ((AIp[1] and $C0) = $80) then // fe80::/10 link-local
@@ -568,8 +624,13 @@ begin
     Exit;
   if (AIp[0] = $20) and (AIp[1] = $01) and (AIp[2] = $0D) and (AIp[3] = $B8) then // 2001:db8::/32 documentation
     Exit;
-  if (AIp[0] = $01) and (AIp[1] = $00) and (AIp[2] = 0) and (AIp[3] = 0) and
-     (AIp[4] = 0) and (AIp[5] = 0) and (AIp[6] = 0) and (AIp[7] = 0) then // 100::/64 discard
+  if (AIp[0] = $3F) and (AIp[1] = $FF) and ((AIp[2] and $F0) = 0) then // 3fff::/20 documentation (RFC 9637)
+    Exit;
+  if (AIp[0] = $5F) and (AIp[1] = $00) then // 5f00::/16 SRv6 SIDs (RFC 9602)
+    Exit;
+  // 100::/63: discard-only 100::/64 (RFC 6666) and dummy prefix 100:0:0:1::/64 (RFC 9780)
+  if (AIp[0] = $01) and (AIp[1] = 0) and (AIp[2] = 0) and (AIp[3] = 0) and
+     (AIp[4] = 0) and (AIp[5] = 0) and (AIp[6] = 0) and ((AIp[7] and $FE) = 0) then
     Exit;
   Result := True;
 end;

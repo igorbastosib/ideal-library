@@ -63,6 +63,54 @@ type
     [TestCase('v6 nat64 private', '64:ff9b::10.0.0.1,False')]
     [TestCase('v6 public', '2606:4700:4700::1111,True')]
     [TestCase('v6 full form public', '2a00:1450:4001:0828:0000:0000:0000:200e,True')]
+    // IANA IPv4 registry: PCP and TURN anycast are globally reachable
+    [TestCase('v4 pcp anycast', '192.0.0.9,True')]
+    [TestCase('v4 turn anycast', '192.0.0.10,True')]
+    [TestCase('v4 protocol assignment', '192.0.0.8,False')]
+    [TestCase('v4 protocol assignment 170', '192.0.0.170,False')]
+    // IPv6 forms that embed an IPv4 address
+    [TestCase('v6 6to4 loopback', '2002:7f00:1::,False')]
+    [TestCase('v6 6to4 10/8', '2002:a00:1::,False')]
+    [TestCase('v6 6to4 192.168', '2002:c0a8:101::,False')]
+    [TestCase('v6 6to4 metadata', '2002:a9fe:a9fe::,False')]
+    [TestCase('v6 6to4 172.16', '2002:ac10:1::,False')]
+    [TestCase('v6 6to4 public', '2002:808:808::,True')]
+    [TestCase('v6 teredo server loopback', '2001:0:7f00:1::,False')]
+    [TestCase('v6 teredo client loopback', '2001:0:4136:e378:8000:63bf:80ff:fffe,False')]
+    [TestCase('v6 nat64 local-use', '64:ff9b:1::a00:1,False')]
+    [TestCase('v6 nat64 local-use base', '64:ff9b:1::,False')]
+    [TestCase('v6 nat64 well-known public', '64:ff9b::808:808,True')]
+    [TestCase('v6 translated loopback', '0:0:0:0:ffff:0:7f00:1,False')]
+    [TestCase('v6 translated dotted', '::ffff:0:127.0.0.1,False')]
+    [TestCase('v6 translated metadata', '0:0:0:0:ffff:0:a9fe:a9fe,False')]
+    [TestCase('v6 translated public', '::ffff:0:8.8.8.8,True')]
+    // IANA IPv6 registry: 2001::/23 and its globally reachable blocks
+    [TestCase('v6 ietf low', '2001:1::4,False')]
+    [TestCase('v6 ietf high', '2001:1ff:ffff::1,False')]
+    [TestCase('v6 benchmarking', '2001:2::1,False')]
+    [TestCase('v6 orchid deprecated', '2001:10::1,False')]
+    [TestCase('v6 pcp anycast', '2001:1::1,True')]
+    [TestCase('v6 dns-sd anycast', '2001:1::3,True')]
+    [TestCase('v6 amt', '2001:3::1,True')]
+    [TestCase('v6 as112', '2001:4:112::1,True')]
+    [TestCase('v6 next to as112', '2001:4:113::1,False')]
+    [TestCase('v6 orchidv2', '2001:20::1,True')]
+    [TestCase('v6 drone dets end', '2001:3f::1,True')]
+    [TestCase('v6 after drone dets', '2001:40::1,False')]
+    [TestCase('v6 above 2001::/23', '2001:200::1,True')]
+    // IANA IPv6 registry: other ranges that are not globally reachable
+    [TestCase('v6 doc 3fff', '3fff::1,False')]
+    [TestCase('v6 doc 3fff end', '3fff:fff::1,False')]
+    [TestCase('v6 above 3fff::/20', '3fff:1000::1,True')]
+    [TestCase('v6 srv6 sids', '5f00::1,False')]
+    [TestCase('v6 above 5f00::/16', '5f01::1,True')]
+    [TestCase('v6 discard', '100::1,False')]
+    [TestCase('v6 dummy prefix', '100:0:0:1::1,False')]
+    [TestCase('v6 above dummy prefix', '100:0:0:2::1,True')]
+    // real public resolvers stay accepted
+    [TestCase('v6 google dns', '2001:4860:4860::8888,True')]
+    [TestCase('v6 quad9', '2620:fe::fe,True')]
+    [TestCase('v6 2003::', '2003::1,True')]
     procedure IsPublicIp_Table(const AIp: string; AExpected: Boolean);
     [Test]
     procedure TryParseIp_RejectsMalformed;
@@ -273,6 +321,7 @@ begin
     Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('https://127.0.0.1/x'); end, ELnurlPayError, 'loopback literal');
     Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('https://[::1]:8443/x'); end, ELnurlPayError, 'v6 loopback literal');
     Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('https://10.0.0.5:443/x'); end, ELnurlPayError, 'private literal');
+    Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('https://[2002:7f00:1::]/.well-known/lnurlp/a'); end, ELnurlPayError, '6to4 loopback literal');
     Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('https://localhost/x'); end, ELnurlPayError, 'localhost');
     Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('https://user@example.com/x'); end, ELnurlPayError, 'userinfo');
     Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('not a url'); end, ELnurlPayError, 'garbage');
@@ -298,6 +347,10 @@ begin
     Assert.AreEqual('evil.example', FResolvedHost);
     SetFakeIps(['93.184.216.34', '::1']);
     Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('https://mixed.example/x'); end, ELnurlPayError, 'one private address is enough');
+    SetFakeIps(['2002:7f00:1::']);
+    Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('https://sixtofour.example/x'); end, ELnurlPayError, '6to4 of loopback');
+    SetFakeIps(['64:ff9b:1::a00:1']);
+    Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('https://nat64.example/x'); end, ELnurlPayError, 'local-use NAT64');
     SetFakeIps([]);
     Assert.WillRaise(procedure begin LClient.CheckUrlIsSafe('https://nowhere.example/x'); end, ELnurlPayError, 'unresolvable');
     SetFakeIps(['2606:4700:4700::1111', '1.1.1.1']);
